@@ -1,0 +1,47 @@
+name: Build TDLib ARM64
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-tdlib:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git gperf cmake ninja-build php-cli perl unzip zip build-essential
+
+      - name: Download TDLib
+        run: |
+          git clone --depth 1 https://github.com/tdlib/td.git
+
+      - name: Install Android SDK
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
+          "$SDKMANAGER" "platforms;android-34" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Build OpenSSL
+        working-directory: td/example/android
+        run: |
+          bash build-openssl.sh "$ANDROID_HOME" "27.2.12479018" "" "3.5.4"
+
+      - name: Build TDLib ARM64
+        working-directory: td/example/android
+        run: |
+          bash build-tdlib.sh "$ANDROID_HOME" "27.2.12479018" "" "c++_static" "JSON" "26" "arm64-v8a"
+
+      - name: Upload TDLib
+        uses: actions/upload-artifact@v4
+        with:
+          name: TDLib-Android-ARM64
+          path: td/example/android/tdlib/libs/arm64-v8a/*.so
+          if-no-files-found: error
