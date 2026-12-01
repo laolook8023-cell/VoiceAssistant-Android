@@ -25,12 +25,15 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK
+      - name: Check Android SDK
         run: |
-          sdkmanager "platforms;android-36" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          command -v sdkmanager
+          sdkmanager --version
+
+      - name: Install Android SDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools"
 
       - name: Check Environment
         run: |
@@ -39,3 +42,6 @@ jobs:
           sdkmanager --list_installed
           cmake --version
           df -h
+
+      - name: Environment Ready
+        run: echo "Android build environment ready"
