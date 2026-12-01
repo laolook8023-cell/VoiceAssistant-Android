@@ -1,5 +1,4 @@
-
-name: Android Build Environment
+name: Build Android APK
 
 on:
   workflow_dispatch:
@@ -7,7 +6,7 @@ on:
     branches: [main]
 
 jobs:
-  check-environment:
+  build-apk:
     runs-on: ubuntu-latest
 
     steps:
@@ -25,47 +24,25 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Locate Android SDK Manager
+      - name: Extract Android Source
         run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "SDK_ROOT=$SDK_ROOT"
-
-          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" \
-            -type f -name sdkmanager 2>/dev/null \
-            | sort -V | tail -n 1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "SDK Manager not found"
-            exit 1
-          fi
-
-          echo "Found: $SDKMANAGER"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-
-      - name: Check SDK Manager
-        run: sdkmanager --version
-
-      - name: Accept Android Licenses
-        run: |
-          set +o pipefail
-          yes | sdkmanager --licenses
+          mkdir -p android-source
+          unzip -o VoiceAssistant-Android-alpha1-source.zip -d android-source
+          ls -la android-source
 
       - name: Install Android SDK
         run: |
-          sdkmanager \
-            "platforms;android-36" \
-            "build-tools;35.0.0" \
-            "platform-tools"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
+          test -n "$SDKMANAGER"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0" "platform-tools"
 
-      - name: Check Environment
-        run: |
-          java -version
-          gradle --version
-          sdkmanager --list_installed
-          cmake --version
-          df -h
+      - name: Build APK
+        working-directory: android-source
+        run: gradle :app:assembleDebug --stacktrace
 
-      - name: Environment Ready
-        run: echo "Android build environment ready"
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceAssistant-Android-alpha1
+          path: android-source/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
