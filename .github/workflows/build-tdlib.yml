@@ -32,7 +32,7 @@ jobs:
       - name: Build OpenSSL
         working-directory: td/example/android
         run: |
-          bash build-openssl.sh "$ANDROID_HOME" "27.2.12479018" "" "3.5.4"
+          bash build-openssl.sh "$ANDROID_HOME" "27.2.12479018" "" "openssl-3.5.4"
 
       - name: Build TDLib ARM64
         working-directory: td/example/android
