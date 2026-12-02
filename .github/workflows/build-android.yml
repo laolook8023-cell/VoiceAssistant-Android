@@ -1,4 +1,4 @@
-name: Build VoiceAssistant Alpha8 Signed APK V2
+name: Build VoiceAssistant Alpha9 Signed APK
 
 on:
   workflow_dispatch:
@@ -26,19 +26,16 @@ jobs:
           gradle-version: '8.13'
 
       - name: Install Android components
-        shell: bash
         run: |
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          sdkmanager --version
           sdkmanager "platforms;android-36" \
             "build-tools;35.0.0" \
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
-      - name: Extract Alpha8 source
+      - name: Extract Alpha9 source
         run: |
           mkdir -p source
-          unzip -q "VoiceAssistant-Android-alpha8-source.zip" -d source
+          unzip -q "VoiceAssistant-Android-alpha9-source.zip" -d source
           PROJECT_DIR=$(find "$PWD/source" -name settings.gradle -o -name settings.gradle.kts | head -n 1)
           test -n "$PROJECT_DIR"
           echo "PROJECT_DIR=$(dirname "$PROJECT_DIR")" >> "$GITHUB_ENV"
@@ -47,7 +44,7 @@ jobs:
         run: |
           test -s "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libtdjson.so"
 
-      - name: Build Alpha8 APK
+      - name: Build Alpha9 APK
         run: |
           cd "$PROJECT_DIR"
           gradle :app:assembleDebug --no-daemon
@@ -70,8 +67,6 @@ jobs:
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
           TOOLS="$ANDROID_HOME/build-tools/35.0.0"
 
-          test -s "$APK"
-
           mkdir -p "$GITHUB_WORKSPACE/output"
 
           "$TOOLS/zipalign" -f -P 16 4 \
@@ -84,22 +79,22 @@ jobs:
             --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD \
             --key-pass env:KEY_PASSWORD \
-            --out "$GITHUB_WORKSPACE/output/VoiceAssistant-Alpha8-Signed.apk" \
+            --out "$GITHUB_WORKSPACE/output/VoiceAssistant-Alpha9-Signed.apk" \
             "$RUNNER_TEMP/aligned.apk"
 
       - name: Verify permanent signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" \
             verify --verbose --print-certs \
-            output/VoiceAssistant-Alpha8-Signed.apk
+            output/VoiceAssistant-Alpha9-Signed.apk
 
       - name: Verify TDLib inside APK
         run: |
-          unzip -l output/VoiceAssistant-Alpha8-Signed.apk | grep 'lib/arm64-v8a/libtdjson.so'
+          unzip -l output/VoiceAssistant-Alpha9-Signed.apk | grep 'lib/arm64-v8a/libtdjson.so'
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: VoiceAssistant-Alpha8-Signed
-          path: output/VoiceAssistant-Alpha8-Signed.apk
+          name: VoiceAssistant-Alpha9-Signed
+          path: output/VoiceAssistant-Alpha9-Signed.apk
           retention-days: 30
