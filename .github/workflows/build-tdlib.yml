@@ -1,5 +1,5 @@
 
-name: Build TDLib ARM64 V3
+name: Build TDLib ARM64 V4
 
 on:
   workflow_dispatch:
@@ -14,6 +14,30 @@ jobs:
       MAKEFLAGS: "-j2"
 
     steps:
+      - name: Free Disk Space
+        shell: bash
+        run: |
+          echo "===== Disk Before Cleanup ====="
+          df -h
+
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android/sdk/ndk
+          sudo rm -rf /usr/local/lib/android/sdk/system-images
+          sudo rm -rf /usr/local/lib/android/sdk/emulator
+          sudo rm -rf /usr/local/lib/android/sdk/platforms
+          sudo rm -rf /usr/local/lib/android/sdk/build-tools
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/.ghcup
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/share/swift
+          sudo rm -rf /usr/local/share/chromium
+
+          sudo apt-get clean
+          docker system prune -af || true
+
+          echo "===== Disk After Cleanup ====="
+          df -h
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -21,24 +45,34 @@ jobs:
           java-version: '17'
 
       - name: Setup Swap
+        shell: bash
         run: |
           free -h
           df -h
-          if [ "$(df -Pm / | awk 'NR==2 {print $4}')" -gt 12288 ]; then
-            sudo fallocate -l 8G /swapfile-tdlib
+
+          AVAILABLE=$(df -Pm / | awk 'NR==2 {print $4}')
+
+          if [ "$AVAILABLE" -gt 30720 ]; then
+            sudo fallocate -l 4G /swapfile-tdlib
             sudo chmod 600 /swapfile-tdlib
             sudo mkswap /swapfile-tdlib
-            sudo swapon /swapfile-tdlib || echo "Swap activation failed"
+            sudo swapon /swapfile-tdlib || {
+              sudo rm -f /swapfile-tdlib
+              echo "Swap activation failed"
+            }
           else
-            echo "Not enough disk space for extra swap"
+            echo "Skip extra swap to preserve disk space"
           fi
+
           free -h
           swapon --show
+          df -h
 
       - name: Install Dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y git gperf cmake ninja-build php-cli perl unzip zip build-essential
+          sudo apt-get clean
 
       - name: Download TDLib
         run: |
@@ -49,19 +83,30 @@ jobs:
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
           test -x "$SDKMANAGER"
-          "$SDKMANAGER" "platforms;android-34" "ndk;27.2.12479018" "cmake;3.22.1"
+
+          "$SDKMANAGER" \
+            "platforms;android-34" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+          rm -rf "$HOME/.android/cache"
+          df -h
 
       - name: Build OpenSSL
         working-directory: td/example/android
         run: |
           bash build-openssl.sh "$ANDROID_HOME" "27.2.12479018" "" "openssl-3.5.4"
+          df -h
 
       - name: Optimize TDLib Build
         working-directory: td/example/android
         run: |
           sed -i 's/RelWithDebInfo/Release/g' build-tdlib.sh
           sed -i 's/TD_ENABLE_PCH:BOOL=ON/TD_ENABLE_PCH:BOOL=OFF/g' build-tdlib.sh
+
+          echo "===== Build Configuration ====="
           echo "Parallel jobs: $CMAKE_BUILD_PARALLEL_LEVEL"
+
           free -h
           df -h
 
@@ -79,11 +124,35 @@ jobs:
               sleep 30
             done
           ) > "$GITHUB_WORKSPACE/resource-monitor.log" 2>&1 &
+
           MONITOR_PID=$!
           trap 'kill "$MONITOR_PID" 2>/dev/null || true' EXIT
 
           set -o pipefail
-          bash build-tdlib.sh "$ANDROID_HOME" "27.2.12479018" "" "c++_static" "JSON" "26" "arm64-v8a" 2>&1 | tee "$GITHUB_WORKSPACE/tdlib-build.log"
+
+          bash build-tdlib.sh \
+            "$ANDROID_HOME" \
+            "27.2.12479018" \
+            "" \
+            "c++_static" \
+            "JSON" \
+            "26" \
+            "arm64-v8a" \
+            2>&1 | tee "$GITHUB_WORKSPACE/tdlib-build.log"
+
+          echo "===== Build Output ====="
+          find tdlib -name "*.so" -type f
+          df -h
+
+      - name: Release Extra Swap
+        if: always()
+        run: |
+          if [ -f /swapfile-tdlib ]; then
+            if sudo swapoff /swapfile-tdlib; then
+              sudo rm -f /swapfile-tdlib
+            fi
+          fi
+          df -h
 
       - name: Upload TDLib
         uses: actions/upload-artifact@v4
