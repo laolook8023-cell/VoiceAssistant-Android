@@ -1,5 +1,5 @@
 
-name: Build Android APK
+name: Build Android Alpha6 APK
 
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -28,8 +29,14 @@ jobs:
       - name: Extract Android Source
         run: |
           mkdir -p android-source
-          unzip -o VoiceAssistant-Android-alpha5-source.zip -d android-source
+          unzip -o VoiceAssistant-Android-alpha6-tdlib-source.zip -d android-source
           ls -la android-source
+
+      - name: Verify TDLib ARM64
+        run: |
+          test -s android-source/app/src/main/jniLibs/arm64-v8a/libtdjson.so
+          ls -lh android-source/app/src/main/jniLibs/arm64-v8a/
+          file android-source/app/src/main/jniLibs/arm64-v8a/libtdjson.so
 
       - name: Install Android SDK and NDK
         run: |
@@ -41,9 +48,16 @@ jobs:
         working-directory: android-source
         run: gradle :app:assembleDebug --stacktrace
 
+      - name: Verify APK
+        run: |
+          APK=android-source/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -l "$APK" > apk-contents.txt
+          grep 'lib/arm64-v8a/libtdjson.so' apk-contents.txt
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: VoiceAssistant-Android-alpha5
+          name: VoiceAssistant-Android-alpha6
           path: android-source/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
