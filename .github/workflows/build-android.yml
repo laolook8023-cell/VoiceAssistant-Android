@@ -1,5 +1,5 @@
 
-name: Build Android Alpha6 APK
+name: Build Android Alpha7 APK
 
 on:
   workflow_dispatch:
@@ -26,10 +26,10 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Extract Android Source
+      - name: Extract Android Alpha7 Source
         run: |
           mkdir -p android-source
-          unzip -o VoiceAssistant-Android-alpha6-tdlib-source.zip -d android-source
+          unzip -o "VoiceAssistant-Android-alpha7-source (1).zip" -d android-source
           ls -la android-source
 
       - name: Verify TDLib ARM64
@@ -44,7 +44,7 @@ jobs:
           test -x "$SDKMANAGER"
           "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0" "platform-tools" "ndk;27.2.12479018" "cmake;3.22.1"
 
-      - name: Build APK
+      - name: Build Alpha7 APK
         working-directory: android-source
         run: gradle :app:assembleDebug --stacktrace
 
@@ -55,9 +55,9 @@ jobs:
           unzip -l "$APK" > apk-contents.txt
           grep 'lib/arm64-v8a/libtdjson.so' apk-contents.txt
 
-      - name: Upload APK
+      - name: Upload Alpha7 APK
         uses: actions/upload-artifact@v4
         with:
-          name: VoiceAssistant-Android-alpha6
+          name: VoiceAssistant-Android-alpha7
           path: android-source/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
