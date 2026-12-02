@@ -1,4 +1,5 @@
-name: Build TDLib ARM64
+
+name: Build TDLib ARM64 V3
 
 on:
   workflow_dispatch:
@@ -8,12 +9,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
 
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
+      MAKEFLAGS: "-j2"
+
     steps:
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Setup Swap
+        run: |
+          free -h
+          df -h
+          if [ "$(df -Pm / | awk 'NR==2 {print $4}')" -gt 12288 ]; then
+            sudo fallocate -l 8G /swapfile-tdlib
+            sudo chmod 600 /swapfile-tdlib
+            sudo mkswap /swapfile-tdlib
+            sudo swapon /swapfile-tdlib || echo "Swap activation failed"
+          else
+            echo "Not enough disk space for extra swap"
+          fi
+          free -h
+          swapon --show
 
       - name: Install Dependencies
         run: |
@@ -23,10 +43,12 @@ jobs:
       - name: Download TDLib
         run: |
           git clone --depth 1 https://github.com/tdlib/td.git
+          git -C td rev-parse HEAD
 
       - name: Install Android SDK
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
+          test -x "$SDKMANAGER"
           "$SDKMANAGER" "platforms;android-34" "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Build OpenSSL
@@ -34,10 +56,34 @@ jobs:
         run: |
           bash build-openssl.sh "$ANDROID_HOME" "27.2.12479018" "" "openssl-3.5.4"
 
-      - name: Build TDLib ARM64
+      - name: Optimize TDLib Build
         working-directory: td/example/android
         run: |
-          bash build-tdlib.sh "$ANDROID_HOME" "27.2.12479018" "" "c++_static" "JSON" "26" "arm64-v8a"
+          sed -i 's/RelWithDebInfo/Release/g' build-tdlib.sh
+          sed -i 's/TD_ENABLE_PCH:BOOL=ON/TD_ENABLE_PCH:BOOL=OFF/g' build-tdlib.sh
+          echo "Parallel jobs: $CMAKE_BUILD_PARALLEL_LEVEL"
+          free -h
+          df -h
+
+      - name: Build TDLib ARM64
+        working-directory: td/example/android
+        shell: bash
+        run: |
+          (
+            while true; do
+              echo "===== Resource Monitor ====="
+              date
+              free -h
+              uptime
+              df -h /
+              sleep 30
+            done
+          ) > "$GITHUB_WORKSPACE/resource-monitor.log" 2>&1 &
+          MONITOR_PID=$!
+          trap 'kill "$MONITOR_PID" 2>/dev/null || true' EXIT
+
+          set -o pipefail
+          bash build-tdlib.sh "$ANDROID_HOME" "27.2.12479018" "" "c++_static" "JSON" "26" "arm64-v8a" 2>&1 | tee "$GITHUB_WORKSPACE/tdlib-build.log"
 
       - name: Upload TDLib
         uses: actions/upload-artifact@v4
@@ -45,3 +91,13 @@ jobs:
           name: TDLib-Android-ARM64
           path: td/example/android/tdlib/libs/arm64-v8a/*.so
           if-no-files-found: error
+
+      - name: Upload Build Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TDLib-Build-Logs
+          path: |
+            tdlib-build.log
+            resource-monitor.log
+          if-no-files-found: warn
