@@ -1,4 +1,4 @@
-name: Build VoiceAssistant Alpha9 Signed APK V2
+name: Build VoiceAssistant Alpha10 Signed APK
 
 on:
   workflow_dispatch:
@@ -9,13 +9,14 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -51,39 +52,59 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
-      - name: Extract Alpha9 source
+      - name: Extract Alpha10 source
+        shell: bash
         run: |
           set -euo pipefail
 
-          test -f "VoiceAssistant-Android-alpha9-source.zip"
+          SOURCE="VoiceAssistant-Android-alpha10-source.zip"
+
+          test -f "$SOURCE"
+
+          unzip -tq "$SOURCE"
 
           mkdir -p source
-          unzip -q "VoiceAssistant-Android-alpha9-source.zip" -d source
+          unzip -q "$SOURCE" -d source
 
-          PROJECT_DIR=$(find "$PWD/source" \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
+          SETTINGS=$(find "$PWD/source" \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
 
-          test -n "$PROJECT_DIR"
+          test -n "$SETTINGS"
 
-          echo "PROJECT_DIR=$(dirname "$PROJECT_DIR")" >> "$GITHUB_ENV"
+          PROJECT_DIR=$(dirname "$SETTINGS")
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Alpha10 source extracted successfully"
 
       - name: Verify TDLib
         run: |
           test -s "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libtdjson.so"
           echo "TDLib ARM64 verified"
 
-      - name: Build Alpha9 APK
+      - name: Build Alpha10 APK
+        shell: bash
         run: |
+          set -euo pipefail
+
           cd "$PROJECT_DIR"
-          gradle :app:assembleDebug --no-daemon
+
+          gradle :app:assembleDebug \
+            --no-daemon \
+            --stacktrace
+
+          test -s app/build/outputs/apk/debug/app-debug.apk
 
       - name: Sign APK with permanent key
+        shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
         run: |
           set -euo pipefail
+          umask 077
 
           test -n "$KEYSTORE_BASE64"
           test -n "$KEYSTORE_PASSWORD"
@@ -91,12 +112,15 @@ jobs:
           test -n "$KEY_PASSWORD"
 
           KEYSTORE="$RUNNER_TEMP/voiceassistant.jks"
+
           trap 'rm -f "$KEYSTORE"' EXIT
 
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+
           chmod 600 "$KEYSTORE"
 
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+
           TOOLS="$ANDROID_HOME/build-tools/35.0.0"
 
           test -s "$APK"
@@ -115,23 +139,72 @@ jobs:
             --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD \
             --key-pass env:KEY_PASSWORD \
-            --out "$GITHUB_WORKSPACE/output/VoiceAssistant-Alpha9-Signed.apk" \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$GITHUB_WORKSPACE/output/VoiceAssistant-Alpha10-Signed.apk" \
             "$RUNNER_TEMP/aligned.apk"
 
       - name: Verify permanent signature
+        shell: bash
         run: |
+          set -euo pipefail
+
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" \
             verify --verbose --print-certs \
-            output/VoiceAssistant-Alpha9-Signed.apk
+            output/VoiceAssistant-Alpha10-Signed.apk \
+            | tee output/signature-info.txt
 
       - name: Verify TDLib inside APK
+        shell: bash
         run: |
-          unzip -l output/VoiceAssistant-Alpha9-Signed.apk | grep 'lib/arm64-v8a/libtdjson.so'
+          set -euo pipefail
+
+          unzip -tq output/VoiceAssistant-Alpha10-Signed.apk
+
+          unzip -Z1 output/VoiceAssistant-Alpha10-Signed.apk \
+            > "$RUNNER_TEMP/apk-files.txt"
+
+          grep -Fx 'lib/arm64-v8a/libtdjson.so' \
+            "$RUNNER_TEMP/apk-files.txt"
+
+      - name: Verify APK alignment
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" \
+            -c -P 16 -v 4 \
+            output/VoiceAssistant-Alpha10-Signed.apk
+
+      - name: Verify APK version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" \
+            dump badging \
+            output/VoiceAssistant-Alpha10-Signed.apk \
+            | tee output/apk-info.txt
+
+      - name: Generate SHA256
+        run: |
+          cd output
+
+          sha256sum VoiceAssistant-Alpha10-Signed.apk \
+            > SHA256SUMS.txt
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: VoiceAssistant-Alpha9-Signed
-          path: output/VoiceAssistant-Alpha9-Signed.apk
+          name: VoiceAssistant-Alpha10-Signed
+          path: output/VoiceAssistant-Alpha10-Signed.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload verification report
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceAssistant-Alpha10-Verification
+          path: |
+            output/signature-info.txt
+            output/apk-info.txt
+            output/SHA256SUMS.txt
           retention-days: 30
           if-no-files-found: error
